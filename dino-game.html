@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chrome Dinosaur Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #fafafa;
+            font-family: Arial, sans-serif;
+        }
+
+        .game-container {
+            position: relative;
+            width: 1200px;
+            height: 400px;
+            background: #fafafa;
+            border: 2px solid #333;
+            overflow: hidden;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+        }
+
+        canvas {
+            display: block;
+            background: #fafafa;
+        }
+
+        .score {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+            z-index: 10;
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            font-size: 12px;
+            color: #999;
+            z-index: 10;
+        }
+
+        .game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            flex-direction: column;
+        }
+
+        .game-over-screen.show {
+            display: flex;
+        }
+
+        .game-over-text {
+            color: white;
+            font-size: 48px;
+            font-weight: bold;
+            margin-bottom: 20px;
+        }
+
+        .final-score {
+            color: white;
+            font-size: 28px;
+            margin-bottom: 30px;
+        }
+
+        .restart-text {
+            color: white;
+            font-size: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="1200" height="400"></canvas>
+        <div class="score">Score: <span id="score">0</span></div>
+        <div class="instructions">Press SPACE to jump | Press R to restart</div>
+        <div class="game-over-screen" id="gameOverScreen">
+            <div class="game-over-text">GAME OVER</div>
+            <div class="final-score">Final Score: <span id="finalScore">0</span></div>
+            <div class="restart-text">Press R to restart</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game variables
+        let gameRunning = true;
+        let score = 0;
+        let gameSpeed = 2;
+
+        // Dinosaur object
+        const dino = {
+            x: 50,
+            y: 0,
+            width: 40,
+            height: 50,
+            dy: 0,
+            jumpPower: -15,
+            gravity: 0.6,
+            grounded: false,
+            color: '#333'
+        };
+
+        // Ground
+        const ground = {
+            y: 300,
+            width: canvas.width,
+            height: 100
+        };
+
+        // Obstacles array
+        let obstacles = [];
+
+        // Keyboard input
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+
+            if (e.key === ' ' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (dino.grounded && gameRunning) {
+                    dino.dy = dino.jumpPower;
+                    dino.grounded = false;
+                }
+            }
+
+            if (e.key === 'r' || e.key === 'R') {
+                resetGame();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Obstacle class
+        class Obstacle {
+            constructor() {
+                this.width = 20;
+                this.height = 50;
+                this.x = canvas.width;
+                this.y = ground.y - this.height;
+                this.color = '#333';
+            }
+
+            update() {
+                this.x -= gameSpeed;
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+
+            isOffScreen() {
+                return this.x + this.width < 0;
+            }
+        }
+
+        // Draw dinosaur
+        function drawDino() {
+            ctx.fillStyle = dino.color;
+
+            // Body
+            ctx.fillRect(dino.x, dino.y, dino.width, dino.height);
+
+            // Head
+            ctx.fillRect(dino.x + 25, dino.y - 15, 20, 20);
+
+            // Eye
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(dino.x + 32, dino.y - 10, 4, 4);
+
+            // Tail
+            ctx.fillStyle = dino.color;
+            ctx.fillRect(dino.x - 10, dino.y + 20, 10, 8);
+
+            // Legs
+            ctx.fillRect(dino.x + 5, dino.y + dino.height - 2, 8, 12);
+            ctx.fillRect(dino.x + 25, dino.y + dino.height - 2, 8, 12);
+        }
+
+        // Draw ground
+        function drawGround() {
+            ctx.strokeStyle = '#ccc';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, ground.y);
+            ctx.lineTo(canvas.width, ground.y);
+            ctx.stroke();
+
+            // Ground pattern
+            ctx.strokeStyle = '#ddd';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < canvas.width; i += 50) {
+                ctx.beginPath();
+                ctx.moveTo(i, ground.y);
+                ctx.lineTo(i + 25, ground.y + 5);
+                ctx.stroke();
+            }
+        }
+
+        // Draw clouds
+        function drawClouds() {
+            ctx.fillStyle = 'rgba(200, 200, 200, 0.5)';
+            ctx.beginPath();
+            ctx.arc(100, 60, 30, 0, Math.PI * 2);
+            ctx.arc(130, 50, 25, 0, Math.PI * 2);
+            ctx.arc(160, 60, 30, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(800, 80, 35, 0, Math.PI * 2);
+            ctx.arc(835, 70, 28, 0, Math.PI * 2);
+            ctx.arc(870, 80, 35, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Update dino position
+        function updateDino() {
+            // Apply gravity
+            dino.dy += dino.gravity;
+
+            // Update position
+            dino.y += dino.dy;
+
+            // Ground collision
+            if (dino.y + dino.height >= ground.y) {
+                dino.y = ground.y - dino.height;
+                dino.dy = 0;
+                dino.grounded = true;
+            } else {
+                dino.grounded = false;
+            }
+        }
+
+        // Check collision with obstacle
+        function checkCollision(dino, obstacle) {
+            return dino.x < obstacle.x + obstacle.width &&
+                   dino.x + dino.width > obstacle.x &&
+                   dino.y < obstacle.y + obstacle.height &&
+                   dino.y + dino.height > obstacle.y;
+        }
+
+        // Spawn obstacle
+        function spawnObstacle() {
+            if (Math.random() < 0.02) {
+                obstacles.push(new Obstacle());
+            }
+        }
+
+        // Update obstacles
+        function updateObstacles() {
+            for (let i = 0; i < obstacles.length; i++) {
+                obstacles[i].update();
+
+                // Check collision
+                if (checkCollision(dino, obstacles[i])) {
+                    gameRunning = false;
+                    document.getElementById('gameOverScreen').classList.add('show');
+                    document.getElementById('finalScore').textContent = score;
+                }
+
+                // Check if passed obstacle (increase score)
+                if (obstacles[i].x + obstacles[i].width < dino.x && !obstacles[i].passed) {
+                    obstacles[i].passed = true;
+                    score += 10;
+                    document.getElementById('score').textContent = score;
+
+                    // Increase difficulty
+                    if (score % 100 === 0) {
+                        gameSpeed += 0.2;
+                    }
+                }
+
+                // Remove offscreen obstacles
+                if (obstacles[i].isOffScreen()) {
+                    obstacles.splice(i, 1);
+                }
+            }
+        }
+
+        // Draw obstacles
+        function drawObstacles() {
+            for (let obstacle of obstacles) {
+                obstacle.draw();
+            }
+        }
+
+        // Reset game
+        function resetGame() {
+            gameRunning = true;
+            score = 0;
+            gameSpeed = 8;
+            obstacles = [];
+            dino.y = ground.y - dino.height;
+            dino.dy = 0;
+            dino.grounded = true;
+            document.getElementById('score').textContent = '0';
+            document.getElementById('gameOverScreen').classList.remove('show');
+        }
+
+        // Game loop
+        function gameLoop() {
+            // Clear canvas
+            ctx.fillStyle = '#fafafa';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw game elements
+            drawClouds();
+            drawGround();
+
+            if (gameRunning) {
+                updateDino();
+                spawnObstacle();
+                updateObstacles();
+            }
+
+            drawObstacles();
+            drawDino();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>
